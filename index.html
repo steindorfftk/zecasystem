@@ -648,8 +648,11 @@ const SUPABASE_URL = 'https://ayrpnksfqtweauycbptr.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__H5L1lU3HnUpR7-XVts2Sg_p9Fs8mf6';
 const MARKUP = 30;                 // preço sugerido = preço pago + 30%
 const ESTOQUE_MIN_PADRAO = 5;      // valor inicial do estoque mínimo ao cadastrar produto
-const NOTA_NOME = 'zecamotos';     // só aparece na nota se o logo não carregar
-const NOTA_INFO = '';              // ex.: 'Rua das Flores, 123 - Tel. (11) 99999-9999'
+const NOTA_NOME = 'ZecaMotos';     // nome da loja, aparece no topo da nota
+const NOTA_CNPJ = '69.642.922/0001-07';
+const NOTA_TEL  = '(51) 99352-6457';
+const NOTA_END  = 'Av. Getúlio Vargas, 525, Loja 03 - Centro - Eldorado do Sul';
+const NOTA_INFO = '';              // linha extra opcional (ex.: horário de atendimento)
 const NOTA_LOGO = 'logo.png';      // arquivo do logo, na mesma pasta do index.html (deixe '' para não usar)
 const BALCAO_NOME = 'Venda de balcão';
 /* ================================================== */
@@ -1229,18 +1232,23 @@ function printReceipt(s) {
   const itens = s.items.map(i => {
     return `<tr><td>${esc(i.name)}</td><td class="n">${i.qty}</td><td class="n">${money(i.price)}</td><td class="n">${money(i.price * i.qty)}</td></tr>`;
   }).join('');
-  const nome = `<div class="nome">${esc(NOTA_NOME)}</div>`, nomeFb = `<div class=nome>${esc(NOTA_NOME)}</div>`;
   const logo = NOTA_LOGO
-    ? `<img class="logo" src="${esc(new URL(NOTA_LOGO, location.href).href)}" alt="" onerror="this.outerHTML='${nomeFb}'">` : nome;
+    ? `<img class="logo" src="${esc(new URL(NOTA_LOGO, location.href).href)}" alt="" onerror="this.remove()">` : '';
+  const infoLinhas = [
+    NOTA_CNPJ ? `CNPJ: ${esc(NOTA_CNPJ)}` : '',
+    NOTA_TEL ? `Telefone: ${esc(NOTA_TEL)}` : '',
+    NOTA_END ? esc(NOTA_END) : '',
+    NOTA_INFO ? esc(NOTA_INFO) : ''
+  ].filter(Boolean).join('<br>');
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Nota ${esc(s.numero ?? '')}</title><style>
     @page{size:A4;margin:12mm}
     *{box-sizing:border-box}
     body{margin:0;font:14px/1.45 Arial,sans-serif;color:#000}
     .page{min-height:268mm;display:flex;flex-direction:column}
     .top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:14px;border-bottom:3px solid #000}
-    .logo{max-height:130px;max-width:320px;display:block}
+    .logo{max-height:110px;max-width:320px;display:block;margin-bottom:6px}
     .nome{font:700 34px Arial,sans-serif;letter-spacing:1px}
-    .info{margin-top:6px;font-size:13px}
+    .info{margin-top:6px;font-size:13px;line-height:1.5}
     .doc{text-align:right}
     .doc .tit{font-size:20px;font-weight:700}
     .doc .nr{font-size:30px;font-weight:700}
@@ -1261,7 +1269,7 @@ function printReceipt(s) {
     .rod{margin-top:22px;text-align:center;font-size:12px;color:#333}
   </style></head><body><div class="page">
     <div class="top">
-      <div>${logo}${NOTA_INFO ? `<div class="info">${esc(NOTA_INFO)}</div>` : ''}</div>
+      <div>${logo}<div class="nome">${esc(NOTA_NOME)}</div>${infoLinhas ? `<div class="info">${infoLinhas}</div>` : ''}</div>
       <div class="doc"><div class="tit">${balcao ? 'Comprovante de venda' : 'Nota de serviço'}</div><div class="nr">Nº ${esc(s.numero ?? '')}</div>
         <div>${fmtData(s.created_at)}</div>${s.status === 'cancelada' ? '<div class="canc">VENDA CANCELADA</div>' : ''}</div>
     </div>
