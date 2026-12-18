@@ -277,6 +277,10 @@
           <tbody id="lines"></tbody>
         </table></div>
         <div class="total" id="saleTotal">R$ 0,00</div>
+        <label style="display:block;margin-top:14px">Observações para a nota (opcional)
+          <textarea id="sNote" maxlength="500" rows="3" style="width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:4px;resize:vertical" placeholder="Digite uma observação que será impressa na nota desta venda"></textarea>
+          <span class="help">A observação será incluída na impressão desta venda; não altera os dados financeiros.</span>
+        </label>
         <div class="row" style="justify-content:flex-end;margin-top:12px">
           <label class="chip oficina-only" style="margin-right:auto"><input type="checkbox" id="sKeep"> Manter os dados do cliente depois de salvar</label>
           <span class="msg" id="sMsg"></span>
@@ -390,6 +394,14 @@
             <th class="num" data-t="p" data-k="cost_price">Custo médio</th><th class="num" data-t="p" data-k="sale_price">Preço de venda</th>
             <th class="num" data-t="p" data-k="stock">Estoque</th><th class="num" data-t="p" data-k="min_stock">Mínimo (aviso)</th><th></th></tr></thead>
           <tbody id="pBody"></tbody>
+        </table></div>
+      </div>
+      <div class="card">
+        <h2>Categorias cadastradas</h2>
+        <p class="help" style="margin-top:0">Excluir uma categoria remove sua classificação dos produtos e serviços vinculados, sem excluir os itens.</p>
+        <div class="overflow"><table>
+          <thead><tr><th>Categoria</th><th class="num">Produtos</th><th class="num">Serviços</th><th></th></tr></thead>
+          <tbody id="catBody"></tbody>
         </table></div>
       </div>
       <div class="card">
@@ -863,6 +875,42 @@ function fillCats() {
   const cats = [...new Set([...products, ...services].map(x => x.category).filter(Boolean))].sort();
   $('catList').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
   $('servList').innerHTML = services.map(s => `<option value="${esc(s.name)}">`).join('');
+  renderCategorias(cats);
+}
+function renderCategorias(cats = [...new Set([...products, ...services].map(x => x.category).filter(Boolean))].sort()) {
+  if (!$('catBody')) return;
+  $('catBody').innerHTML = cats.map(c => {
+    const qtdProdutos = products.filter(p => p.category === c).length;
+    const qtdServicos = services.filter(v => v.category === c).length;
+    return `<tr><td>${esc(c)}</td><td class="num">${qtdProdutos}</td><td class="num">${qtdServicos}</td>
+      <td class="num"><button class="btn ghost small" data-categoria="${esc(c)}" onclick="excluirCategoria(this.dataset.categoria)">Excluir</button></td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="muted">Nenhuma categoria cadastrada.</td></tr>';
+}
+async function excluirCategoria(categoria) {
+  if (!isAdmin()) return alert('Somente administradores podem excluir categorias.');
+  const [p, sv] = await Promise.all([
+    db.from('products').select('id', { count: 'exact', head: true }).eq('category', categoria),
+    db.from('services').select('id', { count: 'exact', head: true }).eq('category', categoria)
+  ]);
+  if (p.error || sv.error) return erro(p.error || sv.error);
+  const qtdProdutos = p.count || 0, qtdServicos = sv.count || 0;
+  if (qtdProdutos > 0) {
+    alert(`Atenção: existem ${qtdProdutos} produto(s) cadastrado(s) com a categoria "${categoria}". Ao confirmar, a categoria será removida desses produtos, mas eles não serão excluídos.`);
+  }
+  if (qtdServicos > 0) {
+    alert(`Atenção: existem ${qtdServicos} serviço(s) cadastrado(s) com a categoria "${categoria}". Ao confirmar, a categoria também será removida desses serviços.`);
+  }
+  if (!confirm(`Excluir a categoria "${categoria}"?${qtdProdutos || qtdServicos ? ` A classificação será removida de ${qtdProdutos} produto(s) e ${qtdServicos} serviço(s). Os itens serão mantidos.` : ''}`)) return;
+  const [rp, rs] = await Promise.all([
+    db.from('products').update({ category: null }).eq('category', categoria),
+    db.from('services').update({ category: null }).eq('category', categoria)
+  ]);
+  if (rp.error || rs.error) {
+    alert(`Não foi possível concluir a exclusão da categoria. ${rp.error ? 'Produtos: ' + rp.error.message + ' ' : ''}${rs.error ? 'Serviços: ' + rs.error.message : ''}`);
+    await loadAll();
+    return;
+  }
+  await loadAll();
 }
 
 /* ---------- início ---------- */
@@ -1180,6 +1228,7 @@ function renderLines() {
   $('saleTotal').textContent = money(calc.totalFinal);
 }
 async function salvarVenda(imprimir) {
+  const observacoesNota = $('sNote').value.trim();
   if (!lines.length) { $('sMsg').textContent = 'Adicione pelo menos um item.'; return; }
   if (!quick && $('sPay').value === 'Fiado' && !$('sClient').value) { $('sMsg').textContent = 'Escolha um cliente cadastrado para vender no fiado.'; return; }
   const calc = calcularAjusteVenda();
@@ -1217,9 +1266,10 @@ async function salvarVenda(imprimir) {
   document.querySelectorAll('#saveSalePrint,#saveSaleQuick').forEach(b => b.disabled = false);
   if (calc.temAjuste) { data.discount_total = calc.descontoTotal; data.surcharge_total = calc.acrescimoTotal; data.base_total = calc.subtotalBase; }
   lines = [];
+  $('sNote').value = '';
   if (!$('sKeep').checked) { ['sCustomer', 'sMoto', 'sPlate', 'sKm'].forEach(i => $(i).value = ''); limparPicker('s'); }
   renderLines(); loadAll();
-  if (imprimir) printReceipt(data);
+  if (imprimir) printReceipt(data, observacoesNota);
   $('sMsg').textContent = `Venda nº ${data.numero} salva.`; $('sMsg').style.color = 'var(--ok)';
   setTimeout(() => { $('sMsg').textContent = ''; $('sMsg').style.color = ''; }, 4000);
 }
@@ -1227,8 +1277,10 @@ $('saveSalePrint').onclick = () => salvarVenda(true);
 $('saveSaleQuick').onclick = () => salvarVenda(false);
 
 /* ---------- nota para impressão (página inteira) ---------- */
-function printReceipt(s) {
+function printReceipt(s, observacoes = '') {
   const balcao = s.customer === BALCAO_NOME;
+  const observacoesHtml = String(observacoes || '').trim()
+    ? `<div class="obs"><b>Observações:</b><br>${esc(observacoes).replace(/\\r?\\n/g, '<br>')}</div>` : '';
   const itens = s.items.map(i => {
     return `<tr><td>${esc(i.name)}</td><td class="n">${i.qty}</td><td class="n">${money(i.price)}</td><td class="n">${money(i.price * i.qty)}</td></tr>`;
   }).join('');
@@ -1261,6 +1313,7 @@ function printReceipt(s) {
     td{padding:9px 8px;border:1px solid #999;vertical-align:top;font-size:14px}
     .n{text-align:right;white-space:nowrap}
     th.n{text-align:right}
+    .obs{margin-top:14px;padding:10px 12px;border:1px solid #999;white-space:normal;overflow-wrap:anywhere}
     .grow{flex:1}
     .tot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;border-top:3px solid #000;padding-top:10px}
     .tot .t{font-size:26px;font-weight:700}
@@ -1280,6 +1333,7 @@ function printReceipt(s) {
       <div><span>Quilometragem</span>${s.km ? Number(s.km).toLocaleString('pt-BR') + ' km' : '-'}</div>
     </div>`}
     <table><thead><tr><th>Descrição</th><th class="n">Qtd.</th><th class="n">Preço unitário</th><th class="n">Subtotal</th></tr></thead><tbody>${itens}</tbody></table>
+    ${observacoesHtml}
     <div class="grow"></div>
     <div class="tot"><div>Pagamento: <b>${esc(s.payment) || '-'}${s.payment === 'Fiado' ? ' (a pagar)' : ''}</b></div><div class="t">Total: ${money(s.total)}</div></div>
     ${balcao ? '' : '<div class="ass"><div>Assinatura do cliente</div><div>Responsável</div></div>'}
